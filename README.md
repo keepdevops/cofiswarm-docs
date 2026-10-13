@@ -6,13 +6,10 @@ Cofiswarm component: `docs`.
 - Migration: [MIGRATION-SPRINTS](https://github.com/keepdevops/cofiswarm-docs/blob/main/MIGRATION-SPRINTS.md)
 - Bus topology: [observer-zmq-topology](./observer-zmq-topology.md) — ZMQ carrier flow (ingress :5556 → egress :5557 → observer / WebSocket gateway :8820)
 
-## FHS paths
+## Paths
 
-| Path | Purpose |
-|------|---------|
-| `/etc/cofiswarm/docs/` | config |
-| `/var/lib/cofiswarm/docs/` | state |
-| `/var/log/cofiswarm/docs/` | logs |
+Reads no config, state or log paths of its own. Tests use the XDG-shaped
+sandbox under `test/standalone/` (`config/`, `share/`, `state/`).
 
 ## Test
 
