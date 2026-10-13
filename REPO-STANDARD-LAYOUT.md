@@ -26,9 +26,49 @@ services prefer `COFISWARM_*` with `MATRIX_*` aliases documented in `common`.
 
 ---
 
-## 2. Host layout (standalone / bare metal / VM)
+## 2. Path resolution (how a service finds its files)
 
-FHS-aligned install root for production outside Docker:
+**A service never assumes a system-wide layout.** It resolves config, state and logs
+from the XDG base directories, each with `cofiswarm` appended:
+
+| Kind | Variable | Default | Resolves to |
+|------|----------|---------|-------------|
+| config | `XDG_CONFIG_HOME` | `~/.config` | `<var>/cofiswarm/<role>/` |
+| state | `XDG_DATA_HOME` | `~/.local/share` | `<var>/cofiswarm/<role>/` |
+| logs | `XDG_STATE_HOME` | `~/.local/state` | `<var>/cofiswarm/<role>/` |
+
+The `COFISWARM_ETC` / `COFISWARM_VAR_LIB` / `COFISWARM_VAR_LOG` variables that used to
+carry an FHS tree into each binary have been **removed** from service code. Absolute
+fallbacks (`/etc/cofiswarm`, `/var/lib/cofiswarm`, `/var/log/cofiswarm`) are gone too:
+they required a privileged machine-wide install, so an unprivileged checkout or a bare
+`go run` could never resolve them.
+
+Per-service overrides that name a single file — `COFISWARM_SWARM_CONFIG`,
+`COFISWARM_MODE_CONFIG`, `RAG_SQLITE_PATH` and friends — are unaffected. They point at
+one file, not a tree root.
+
+**Deploying to a fixed tree is still supported**, and is how the FHS layout below is
+used: point the XDG variables at it. `scripts/stack-up.sh` does exactly this —
+
+```sh
+export XDG_CONFIG_HOME="${FHS}/etc"      # -> ${FHS}/etc/cofiswarm
+export XDG_DATA_HOME="${FHS}/var/lib"    # -> ${FHS}/var/lib/cofiswarm
+export XDG_STATE_HOME="${FHS}/var/log"   # -> ${FHS}/var/log/cofiswarm
+```
+
+so the on-disk result is identical to the FHS layout, while the binaries carry no
+knowledge of it. `opt/` and `run/` are unchanged: binaries and pidfiles are placed by
+the deploy scripts, not resolved by the service.
+
+Each repo's `test/scripts/assert-layout.sh` asserts this XDG shape under
+`test/standalone/` (`config/`, `share/`, `state/`, plus `opt/` and `run/`).
+
+---
+
+## 3. Host layout (standalone / bare metal / VM)
+
+The install root a deployment points the XDG variables at, FHS-aligned for production
+outside Docker:
 
 ```
 /opt/cofiswarm/                          # application trees (read-only payloads)
@@ -115,7 +155,7 @@ WantedBy=cofiswarm.target
 
 ---
 
-## 3. Container layout (every runtime image)
+## 4. Container layout (every runtime image)
 
 Same logical paths **inside** the container:
 
@@ -153,7 +193,7 @@ CMD ["--config", "/etc/cofiswarm/dispatch/dispatch.yaml"]
 
 ---
 
-## 4. Docker Compose / deploy repo layout
+## 5. Docker Compose / deploy repo layout
 
 `cofiswarm-deploy` is the **only** place full stack topology lives:
 
@@ -204,7 +244,7 @@ services:
 
 ---
 
-## 5. Source repository layout (all repos)
+## 6. Source repository layout (all repos)
 
 ### 5.1 Common skeleton (every repo)
 
@@ -355,7 +395,7 @@ Applies to: `config`, `agent-registry` (if split).
 
 ---
 
-## 6. Per-repo directory map
+## 7. Per-repo directory map
 
 | Repo | Source type | `cmd/` or entry | State under `/var/lib/cofiswarm/` |
 |------|-------------|-----------------|-----------------------------------|
@@ -405,7 +445,7 @@ Applies to: `config`, `agent-registry` (if split).
 
 ---
 
-## 7. Mode service standard (`cofiswarm-mode-*`)
+## 8. Mode service standard (`cofiswarm-mode-*`)
 
 All four mode repos share identical layout:
 
@@ -437,7 +477,7 @@ zmq_pub: "tcp://cofiswarm-zmq-bridge:5556"
 
 ---
 
-## 8. Infer image standard (`cofiswarm-infer-*`)
+## 9. Infer image standard (`cofiswarm-infer-*`)
 
 ```
 cofiswarm-infer-llama/
@@ -476,7 +516,7 @@ tree is `deploy/` + `configs/profiles/` + `docs/` only.
 
 ---
 
-## 9. Observer plugin layout
+## 10. Observer plugin layout
 
 Host:
 
@@ -500,7 +540,7 @@ observer-sdk/
 
 ---
 
-## 10. Network ports (well-known)
+## 11. Network ports (well-known)
 
 Allocate in `cofiswarm-common` — avoid collision with legacy localhost ports.
 
@@ -528,7 +568,7 @@ Infer containers **always listen on 8080 internally**; legacy host ports
 
 ---
 
-## 11. New standalone directories to create on host
+## 12. New standalone directories to create on host
 
 One-time provisioning (`cofiswarm-deploy/scripts/install-host.sh`):
 
@@ -545,7 +585,7 @@ install -d -o cofiswarm -g cofiswarm -m 0750 \
 
 ---
 
-## 12. Monorepo → multi-repo path mapping (migration)
+## 13. Monorepo → multi-repo path mapping (migration)
 
 | Monorepo today | Target repo | Target path |
 |----------------|-------------|-------------|
@@ -565,7 +605,7 @@ install -d -o cofiswarm -g cofiswarm -m 0750 \
 
 ---
 
-## 13. Checklist for new repo bootstrap
+## 14. Checklist for new repo bootstrap
 
 - [ ] `README.md` with role, ports, env vars, FHS paths
 - [ ] `configs/<role>.yaml.example` → `/etc/cofiswarm/<role>/`
@@ -582,7 +622,7 @@ install -d -o cofiswarm -g cofiswarm -m 0750 \
 
 ---
 
-## 14. Quick reference — four views
+## 15. Quick reference — four views
 
 | View | Root | Config | State | Logs |
 |------|------|--------|-------|------|
@@ -596,7 +636,7 @@ in **`/etc/cofiswarm`**, binaries in **`/app/bin`** or **`/opt/cofiswarm`**.
 
 ---
 
-## 15. Test directory — mirror every standalone FHS path
+## 16. Test directory — mirror every standalone FHS path
 
 Every repo **must** include `test/standalone/`, a miniature copy of the five
 production FHS roots. Tests never write to real `/opt`, `/etc`, `/var`, or
